@@ -30,6 +30,10 @@ button:disabled{opacity:.5}
 .hidden{display:none!important}
 .notice{padding:12px;border-radius:10px;background:#fff8e1;color:#795b00;font-size:13px}
 #login{max-width:430px;margin:70px auto}
+.job-group{border:2px dashed #c9ccd1;border-radius:14px;padding:10px;margin:12px 0;background:#fafbfc}
+.job-group-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.job-group-head .badge{margin:2px 3px 2px 0}
+.job-group .job{margin:8px 0 4px}
 @media(max-width:600px){.row{grid-template-columns:1fr}.photo-grid{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -119,6 +123,15 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));
 function fmtDate(v){return v?String(v).slice(0,10):"-"}
 function money(v){return Number(v||0).toLocaleString("ko-KR")+"원"}
+// 작업일(YYYY-MM-DD)로부터 항상 같은 UUID를 만듭니다. (index.html의 dateUuid와 동일한 규칙)
+async function dateUuid(kind,dateStr){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(`happyclean:${kind}:${dateStr}`));
+  const b=new Uint8Array(buf).slice(0,16);
+  b[6]=(b[6]&0x0f)|0x40;
+  b[8]=(b[8]&0x3f)|0x80;
+  const hex=Array.from(b).map(x=>x.toString(16).padStart(2,"0")).join("");
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
 async function customerLink(j){
   if(!j || !j.public_token) throw new Error("고객 링크가 없습니다.");
   const {data,error}=await sb.rpc("create_public_short_link",{p_token:j.public_token});
@@ -185,11 +198,8 @@ async function loadJobs(){
   renderJobs();
 }
 
-function renderJobs(){
-  const q=$("search").value.trim().toLowerCase();
-  const filtered=allJobs.filter(j=>[j.customer_name,j.address,j.phone,j.model,j.maker,j.ac_type,j.note].some(v=>String(v||"").toLowerCase().includes(q)));
-  $("count").textContent=`총 ${filtered.length}건`;
-  $("jobs").innerHTML=filtered.map(j=>`
+function jobCardHtml(j){
+  return `
     <div class="job">
       <strong>${esc(j.customer_name||"고객명 없음")}</strong>
       <div class="muted">${esc(fmtDate(j.work_date))} · ${esc(j.ac_type||"-")} · ${esc(j.maker||"-")} ${esc(j.model||"")}</div>
@@ -213,8 +223,150 @@ function renderJobs(){
         <button class="secondary" onclick="sendCustomerSms('${j.id}')">문자로 보내기</button>
       </div>
       <button class="danger" onclick="deleteJob('${j.id}')">이 작업 전체 삭제</button>
-    </div>`).join("") || "<div class='muted'>검색 결과가 없습니다.</div>";
+    </div>`;
 }
+function renderJobs(){
+  const q=$("search").value.trim().toLowerCase();
+  const filtered=allJobs.filter(j=>[j.customer_name,j.address,j.phone,j.model,j.maker,j.ac_type,j.note].some(v=>String(v||"").toLowerCase().includes(q)));
+  $("count").textContent=`총 ${filtered.length}건`;
+
+  // 같은 날짜의 작업끼리 묶어서 표시하고, 여러 건인 날짜에는 통합 버튼을 붙입니다.
+  const groups=[];
+  const groupMap=new Map();
+  for(const j of filtered){
+    const d=fmtDate(j.work_date);
+    if(!groupMap.has(d)){const g={date:d,jobs:[]};groupMap.set(d,g);groups.push(g);}
+    groupMap.get(d).jobs.push(j);
+  }
+  for(const g of groups){
+    g.jobs.sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
+  }
+  const duplicateGroups=groups.filter(g=>g.jobs.length>1);
+  let summary="";
+  if(duplicateGroups.length){
+    summary=`<div class="notice" style="margin-bottom:10px">같은 날짜에 여러 건이 등록된 날짜가 ${duplicateGroups.length}곳 있습니다. 통합하면 모든 사진이 하나의 작업·하나의 고객 링크로 묶입니다. <button class="secondary" style="width:auto;padding:8px 12px;margin:6px 0 0" onclick="mergeAllDuplicateDates(this)">중복 날짜 모두 통합</button></div>`;
+  }
+
+  $("jobs").innerHTML=summary+groups.map(g=>{
+    if(g.jobs.length===1)return jobCardHtml(g.jobs[0]);
+    const totalPhotos=g.jobs.reduce((s,j)=>s+(photoCounts[j.id]?.total||0),0);
+    return `<div class="job-group">
+      <div class="job-group-head">
+        <div><strong>${esc(g.date)}</strong> <span class="badge">같은 날짜 ${g.jobs.length}건</span><span class="badge">사진 총 ${totalPhotos}장</span></div>
+        <button class="success" style="width:auto;padding:8px 12px;margin:0" onclick="mergeDateJobs('${esc(g.date)}')">같은 날짜 통합</button>
+      </div>
+      ${g.jobs.map(jobCardHtml).join("")}
+    </div>`;
+  }).join("") || "<div class='muted'>검색 결과가 없습니다.</div>";
+}
+
+window.mergeDateJobs=async (dateStr,opts={})=>{
+  if(!session || !isAdminSession())return alert("관리자만 통합할 수 있습니다.");
+  const dateJobs=allJobs.filter(j=>fmtDate(j.work_date)===dateStr).sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
+  if(dateJobs.length<2){if(!opts.silent)alert("이 날짜에는 작업이 1건뿐이라 통합할 내용이 없습니다.");return {ok:true,merged:0};}
+  if(!opts.silent){
+    const list=dateJobs.map(j=>`· ${j.customer_name||"고객명 없음"} (사진 ${photoCounts[j.id]?.total||0}장)`).join("\n");
+    if(!confirm(`[${dateStr}] 같은 날짜 작업 ${dateJobs.length}건을 하나로 통합합니다.\n\n${list}\n\n모든 사진이 1건의 작업으로 합쳐지며, 기존에 발급된 고객 링크는 새 링크로 바뀝니다.\n계속할까요?`))return {ok:false,cancelled:true};
+  }
+  try{
+    const canonicalId=await dateUuid("job",dateStr);
+    let canonical=dateJobs.find(j=>j.id===canonicalId)||null;
+    const base=canonical||dateJobs[0];
+    if(!canonical){
+      const newToken=crypto.randomUUID();
+      const payload={
+        id:canonicalId,public_token:newToken,work_date:fmtDate(base.work_date||dateStr),
+        customer_name:base.customer_name||"",phone:base.phone||"",address:base.address||"",note:base.note||"",
+        ac_type:base.ac_type||"",qty:base.qty??null,maker:base.maker||"",model:base.model||"",
+        price:base.price??null,payment:base.payment||""
+      };
+      const {error:ciErr}=await sb.from("jobs").insert(payload);
+      if(ciErr)throw new Error("통합 작업 생성 실패: "+ciErr.message);
+      canonical={...base,...payload};
+    }
+    const allIds=[...new Set(dateJobs.map(j=>j.id).concat(canonicalId))];
+    const {data:photos,error:pe}=await sb.from("job_photos").select("*").in("job_id",allIds);
+    if(pe)throw new Error("사진 목록 확인 실패: "+pe.message);
+    const photoList=photos||[];
+    const typeOrder={before:0,after:1,extra:2};
+    const nextSort={before:0,after:0,extra:0};
+    for(const p of photoList){
+      if(p.job_id!==canonicalId)continue;
+      const t=typeOrder[p.photo_type]===undefined?"extra":p.photo_type;
+      nextSort[t]=Math.max(nextSort[t],(Number(p.sort_order)||0)+1);
+    }
+    const jobById=Object.fromEntries(dateJobs.map(j=>[j.id,j]));
+    const others=photoList.filter(p=>p.job_id!==canonicalId).sort((a,b)=>{
+      const ja=jobById[a.job_id],jb=jobById[b.job_id];
+      const ca=String(ja?.created_at||""),cb=String(jb?.created_at||"");
+      if(ca!==cb)return ca<cb?-1:1;
+      const ta=typeOrder[a.photo_type]??9,tb=typeOrder[b.photo_type]??9;
+      if(ta!==tb)return ta-tb;
+      return (Number(a.sort_order)||0)-(Number(b.sort_order)||0);
+    });
+    const rowsToInsert=[];
+    for(const p of others){
+      const t=typeOrder[p.photo_type]===undefined?"extra":p.photo_type;
+      rowsToInsert.push({job_id:canonicalId,photo_type:p.photo_type,storage_path:p.storage_path,original_name:p.original_name||"",sort_order:nextSort[t]||0});
+      nextSort[t]=(nextSort[t]||0)+1;
+    }
+    if(rowsToInsert.length){
+      const {error:ie}=await sb.from("job_photos").insert(rowsToInsert);
+      if(ie)throw new Error("사진 통합 실패: "+ie.message);
+    }
+    const oldPhotoIds=others.map(p=>p.id).filter(Boolean);
+    if(oldPhotoIds.length){
+      const {error:de}=await sb.from("job_photos").delete().in("id",oldPhotoIds);
+      if(de)throw new Error("이전 사진 정보 정리 실패: "+de.message);
+    }
+    // 기준 작업에 비어 있는 항목은 가장 먼저 등록된 작업의 값으로 채웁니다.
+    const patch={};
+    for(const k of ["customer_name","phone","address","note","ac_type","maker","model"]){
+      if(!canonical[k] && base[k])patch[k]=base[k];
+    }
+    if(Object.keys(patch).length){
+      const {error:ue}=await sb.from("jobs").update(patch).eq("id",canonicalId);
+      if(ue)throw new Error("통합 작업 정보 보완 실패: "+ue.message);
+    }
+    const otherIds=dateJobs.filter(j=>j.id!==canonicalId).map(j=>j.id);
+    if(otherIds.length){
+      const {error:je}=await sb.from("jobs").delete().in("id",otherIds);
+      if(je)throw new Error("통합 후 기존 작업 정리 실패: "+je.message);
+    }
+    $("detailCard").classList.add("hidden");
+    $("editCard").classList.add("hidden");
+    await loadJobs();
+    if(!opts.silent){
+      alert(`[${dateStr}] 같은 날짜 작업 ${dateJobs.length}건을 1건으로 통합했습니다.\n사진 ${photoList.length}장이 하나의 작업으로 묶였습니다.\n\n고객 링크는 목록의 '고객 링크 복사'에서 새 링크를 복사해 보내 주세요.`);
+    }
+    return {ok:true,merged:dateJobs.length,photos:photoList.length};
+  }catch(e){
+    try{await loadJobs()}catch(_){}
+    if(!opts.silent)alert(e.message||"같은 날짜 통합 중 오류가 발생했습니다.");
+    return {ok:false,error:e.message||String(e)};
+  }
+};
+
+window.mergeAllDuplicateDates=async button=>{
+  if(!session || !isAdminSession())return alert("관리자만 통합할 수 있습니다.");
+  const counts={};
+  for(const j of allJobs){const d=fmtDate(j.work_date);counts[d]=(counts[d]||0)+1;}
+  const dates=Object.keys(counts).filter(d=>counts[d]>1).sort();
+  if(!dates.length)return alert("통합할 같은 날짜 중복 작업이 없습니다.");
+  if(!confirm(`같은 날짜에 여러 건이 등록된 ${dates.length}곳(${dates.join(", ")})을 모두 하나로 통합합니다.\n\n기존에 발급된 고객 링크는 새 링크로 바뀝니다.\n계속할까요?`))return;
+  const original=button?button.textContent:"";
+  if(button){button.disabled=true;button.textContent="통합 중...";}
+  let okDates=0,mergedJobs=0;
+  const failed=[];
+  for(const d of dates){
+    const res=await mergeDateJobs(d,{silent:true});
+    if(res?.ok){okDates++;mergedJobs+=res.merged||0;}
+    else failed.push(`${d}: ${res?.error||"실패"}`);
+  }
+  await loadJobs();
+  if(button){button.disabled=false;button.textContent=original;}
+  alert(`같은 날짜 통합 완료: ${okDates}곳 / 작업 ${mergedJobs}건 통합${failed.length?`\n실패 ${failed.length}건:\n`+failed.join("\n"):""}`);
+};
 
 $("search").oninput=renderJobs;
 $("refreshBtn").onclick=loadJobs;

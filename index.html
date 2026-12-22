@@ -43,6 +43,21 @@ button.danger{background:#b42318;color:#fff}
 .spinner{width:34px;height:34px;border:4px solid #e5e7eb;border-top-color:#111;border-radius:50%;margin:18px auto;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #saveBtn:disabled{opacity:.4;cursor:not-allowed}
+.resultPhoto{cursor:zoom-in;-webkit-tap-highlight-color:transparent}
+.resultPhoto:active{opacity:.9}
+.photoChoiceBox img{width:100%;max-height:220px;object-fit:contain;border-radius:10px;background:#111;display:block;margin-bottom:10px}
+.photoChoiceBox button{margin:7px 0 0}
+.lightbox{position:fixed;inset:0;z-index:1200;background:#000;display:flex;flex-direction:column}
+.lightboxTop{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;color:#fff;font-size:14px}
+.lightboxTop button{width:auto;margin:0;padding:9px 14px;border-radius:99px;background:#333;color:#fff;font-size:14px}
+.lightboxStage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;overflow:auto;touch-action:pan-x pan-y pinch-zoom}
+.lightboxStage.zoomed{align-items:flex-start;justify-content:flex-start}
+.lightboxStage img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;cursor:zoom-in;user-select:none;-webkit-user-drag:none}
+.lightboxStage.zoomed img{max-width:none;max-height:none;width:200%;cursor:zoom-out}
+.lightboxNav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.18);padding:0;margin:0;font-size:22px;line-height:1;z-index:5}
+.lightboxNav.prev{left:10px}.lightboxNav.next{right:10px}
+.lightboxBottom{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:12px 14px calc(14px + env(safe-area-inset-bottom))}
+.lightboxBottom button{width:auto;padding:12px 20px;border-radius:99px;background:#fff;color:#111}
 
 @media(max-width:600px){.grid{grid-template-columns:1fr}.topline{align-items:flex-start}.actions button{flex:1}}
 </style>
@@ -68,6 +83,7 @@ button.danger{background:#b42318;color:#fff}
       <h2>작업 등록</h2>
       
     </div>
+    <div class="muted" style="margin:-6px 0 8px">같은 작업일에 이미 등록된 작업이 있으면 새 작업을 만들지 않고, 그 작업 하나에 사진이 통합됩니다.</div>
 
     <div class="grid">
       <div><label>작업일</label><input id="date" type="date"></div>
@@ -119,6 +135,34 @@ button.danger{background:#b42318;color:#fff}
 </main>
 </div>
 
+<div id="photoChoice" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="photoChoiceTitle">
+  <div class="modalBox photoChoiceBox">
+    <img id="photoChoiceImg" alt="선택한 사진">
+    <h2 id="photoChoiceTitle">사진</h2>
+    <p class="muted" style="margin:0 0 14px">이 사진을 어떻게 하시겠어요?</p>
+    <button type="button" onclick="viewPhotoFull()">확대해서 보기</button>
+    <button type="button" class="secondary" onclick="savePhotoCurrent()">사진 저장하기</button>
+    <button type="button" class="secondary" onclick="closePhotoChoice()">취소</button>
+  </div>
+</div>
+
+<div id="photoLightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-labelledby="lightboxLabel">
+  <div class="lightboxTop">
+    <span id="lightboxLabel"></span>
+    <button type="button" onclick="closeLightbox()">닫기 ✕</button>
+  </div>
+  <div id="lightboxStage" class="lightboxStage">
+    <button type="button" class="lightboxNav prev" aria-label="이전 사진" onclick="moveLightbox(-1)">‹</button>
+    <img id="lightboxImg" alt="작업 사진 크게 보기" onclick="toggleLightboxZoom()">
+    <button type="button" class="lightboxNav next" aria-label="다음 사진" onclick="moveLightbox(1)">›</button>
+  </div>
+  <div class="lightboxBottom">
+    <button type="button" id="lightboxZoomBtn" onclick="toggleLightboxZoom()">크게 보기</button>
+    <button type="button" onclick="savePhotoCurrent()">사진 저장하기</button>
+    <button type="button" onclick="closeLightbox()">닫기</button>
+  </div>
+</div>
+
 <div id="saveModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
   <div class="modalBox">
     <h2 id="saveModalTitle">저장 중</h2>
@@ -136,6 +180,9 @@ const BUCKET="happyclean-photos";
 const ADMIN_EMAIL="ghd1930@gmail.com";
 const $=id=>document.getElementById(id);
 let beforeFiles=[],afterFiles=[];
+const PHOTO_TYPE_LABEL={before:"작업 전",after:"작업 후",extra:"추가"};
+let publicPhotos=[];
+let currentPhotoIndex=-1;
 
 const ACCESS_END_KST="2030-12-31";
 function todayKST(){
@@ -195,6 +242,16 @@ function esc(s){
   return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 }
 function fileKey(f){return `${f.name}|${f.size}|${f.lastModified}`;}
+// 작업일(YYYY-MM-DD)로부터 항상 같은 UUID를 만들어 같은 날짜 작업을 하나로 묶습니다.
+// admin.html의 dateUuid와 같은 규칙을 써야 합니다.
+async function dateUuid(kind,dateStr){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(`happyclean:${kind}:${dateStr}`));
+  const b=new Uint8Array(buf).slice(0,16);
+  b[6]=(b[6]&0x0f)|0x40;
+  b[8]=(b[8]&0x3f)|0x80;
+  const hex=Array.from(b).map(x=>x.toString(16).padStart(2,"0")).join("");
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
 
 const HOSPITAL_DATES=new Set(["2026-12-16","2026-12-17"]);
 const HOSPITAL_DEFAULTS={
@@ -299,8 +356,14 @@ async function saveJob(){
   const isHospitalDate=HOSPITAL_DATES.has(workDate);
   const value=id=>isHospitalDate?HOSPITAL_DEFAULTS[id]:$(id).value.trim();
   const customerName=value("name");
-  const jobId=crypto.randomUUID();
+  // 같은 날짜의 작업은 하나의 항목으로 통합합니다.
+  // 작업일에서 고정 UUID를 만들어, 같은 날짜에 이미 등록된 작업이 있으면
+  // 새 작업을 만들지 않고 그 작업(같은 job_id)에 사진만 추가합니다.
+  const jobId=await dateUuid("job",workDate);
   const publicToken=crypto.randomUUID();
+  const beforeCountAdded=beforeFiles.length;
+  const afterCountAdded=afterFiles.length;
+  let mergedIntoExisting=false;
 
   try{
     const {error:jobError}=await sb.from("jobs").insert({
@@ -312,17 +375,26 @@ async function saveJob(){
       maker:value("maker"),model:$("model").value.trim(),
       price:$("price").value.trim()===""?null:(Number($("price").value)||0),payment:$("payment").value
     });
-    if(jobError)throw new Error("작업 정보 저장 실패: "+jobError.message);
+    if(jobError){
+      if(jobError.code==="23505"){
+        // 같은 날짜에 이미 작업이 있음 → 그 작업 하나에 사진을 통합 저장
+        mergedIntoExisting=true;
+      }else{
+        throw new Error("작업 정보 저장 실패: "+jobError.message);
+      }
+    }
 
     const all=[["before",beforeFiles],["after",afterFiles]];
     const photoRows=[];
+    // 같은 날짜에 나중에 통합되는 사진은 기존 사진 뒤에 정렬되도록 sort_order를 뒤로 둡니다.
+    const sortBase=mergedIntoExisting?Math.floor(Date.now()/1000)%100000000:0;
     for(const [type,files] of all){
       for(let i=0;i<files.length;i++){
         const f=await compress(files[i]);
         const path=`${jobId}/${type}/${Date.now()}_${i}_${crypto.randomUUID()}.jpg`;
         const {error}=await sb.storage.from(BUCKET).upload(path,f,{contentType:"image/jpeg",upsert:false});
         if(error)throw new Error("사진 업로드 실패: "+error.message);
-        photoRows.push({job_id:jobId,photo_type:type,storage_path:path,original_name:files[i].name,sort_order:i});
+        photoRows.push({job_id:jobId,photo_type:type,storage_path:path,original_name:files[i].name,sort_order:sortBase+i});
       }
     }
     if(photoRows.length){
@@ -331,13 +403,29 @@ async function saveJob(){
     }
 
     const link=`${location.origin}${location.pathname}?t=${encodeURIComponent(encodeShortPublicToken(publicToken))}`;
-    $("saveMsg").innerHTML=`<span class="ok">저장 완료</span>`;
-    $("saveMsg").innerHTML+=`<div class="linkBox" style="margin-top:8px">${esc(link)}</div>`;
-    $("saveMsg").innerHTML+=`<button class="secondary" style="margin-top:8px" onclick="copyText(${JSON.stringify(link)})">고객 링크 복사</button>`;
+    if(mergedIntoExisting){
+      $("saveMsg").innerHTML=`<span class="ok">통합 저장 완료</span> · ${esc(workDate)}에 이미 등록된 작업 1건에 작업 전 ${beforeCountAdded}장 · 작업 후 ${afterCountAdded}장을 추가했습니다.`;
+      // 관리자 로그인 세션이 있으면 기존 작업의 고객 링크를 바로 보여줍니다.
+      let existingLink="";
+      try{
+        const {data:row}=await sb.from("jobs").select("public_token").eq("id",jobId).maybeSingle();
+        if(row?.public_token)existingLink=`${location.origin}${location.pathname}?t=${encodeURIComponent(encodeShortPublicToken(row.public_token))}`;
+      }catch(e){}
+      if(existingLink){
+        $("saveMsg").innerHTML+=`<div class="linkBox" style="margin-top:8px">${esc(existingLink)}</div>`;
+        $("saveMsg").innerHTML+=`<button class="secondary" style="margin-top:8px" onclick="copyText(${JSON.stringify(existingLink)})">고객 링크 복사</button>`;
+      }else{
+        $("saveMsg").innerHTML+=`<div class="muted" style="margin-top:6px">고객 링크는 같은 날짜에 처음 등록할 때 발급된 링크를 그대로 쓰시면 됩니다. (관리자 페이지에서도 복사할 수 있습니다.)</div>`;
+      }
+    }else{
+      $("saveMsg").innerHTML=`<span class="ok">저장 완료</span>`;
+      $("saveMsg").innerHTML+=`<div class="linkBox" style="margin-top:8px">${esc(link)}</div>`;
+      $("saveMsg").innerHTML+=`<button class="secondary" style="margin-top:8px" onclick="copyText(${JSON.stringify(link)})">고객 링크 복사</button>`;
+    }
     beforeFiles=[];afterFiles=[];$("beforePrev").innerHTML="";$("afterPrev").innerHTML="";
     $("beforePicker").value="";$("afterPicker").value="";
     updateSaveButton();
-    showSaveModal("저장 완료","작업 정보와 사진이 정상적으로 저장되었습니다.",false);
+    showSaveModal(mergedIntoExisting?"통합 저장 완료":"저장 완료",mergedIntoExisting?"같은 날짜에 이미 등록된 작업에 사진을 추가했습니다.":"작업 정보와 사진이 정상적으로 저장되었습니다.",false);
     await loadJobs();
   }catch(e){
     showSaveModal("저장 실패",e.message||"저장 중 오류가 발생했습니다.",false);
@@ -366,6 +454,11 @@ async function loadJobs(){
   if(error){$("jobs").innerHTML=`<p class="dangerText">${esc(error.message)}</p>`;return}
   const email=session.user?.email||"";
   const isAdmin=email.toLowerCase()===ADMIN_EMAIL.toLowerCase();
+  const dateCounts={};
+  for(const j of (data||[])){
+    const d=String(j.work_date||"").slice(0,10);
+    dateCounts[d]=(dateCounts[d]||0)+1;
+  }
 
   $("jobs").innerHTML=(data||[]).map(j=>{
     const link=`${location.origin}${location.pathname}?t=${encodeURIComponent(encodeShortPublicToken(j.public_token))}`;
@@ -373,8 +466,10 @@ async function loadJobs(){
     const beforeCount=photos.filter(p=>p.photo_type==="before").length;
     const afterCount=photos.filter(p=>p.photo_type==="after").length;
     const extraCount=photos.filter(p=>p.photo_type==="extra").length;
+    const sameDateCount=dateCounts[String(j.work_date||"").slice(0,10)]||1;
     return `<div class="job">
       <b>${esc(j.work_date)} · ${esc(j.customer_name||"고객정보 없음")}</b><br>
+      ${sameDateCount>1?`<span class="dangerText" style="font-size:13px">같은 날짜 ${sameDateCount}건 등록됨 · 관리자 페이지에서 '같은 날짜 통합'을 실행해 주세요.</span><br>`:""}
       ${esc(j.ac_type||"")} ${j.qty||1}대 · ${Number(j.price||0).toLocaleString()}원<br>
       <span class="muted">${esc(j.address||"")}</span><br>
       <span class="muted">사진: 작업 전 ${beforeCount}장 · 작업 후 ${afterCount}장${extraCount?` · 추가 ${extraCount}장`:""}</span>
@@ -444,6 +539,8 @@ async function renderPublicPage(token,shortCode){
   }
 
   const j=data.job,photos=data.photos||[];
+  publicPhotos=[];
+  currentPhotoIndex=-1;
   let html=`<div class="resultHero"><h2>HAPPYCLEAN 작업 결과</h2></div>`;
   html+=`<div class="resultSection"><h3>작업 정보</h3>
     <p><b>작업일:</b> ${esc(j.work_date||"")}</p>
@@ -453,19 +550,138 @@ async function renderPublicPage(token,shortCode){
     ${j.note?`<p><b>특이사항</b><br>${esc(j.note)}</p>`:""}
   </div>`;
 
+  let firstPhotoSection=true;
   for(const type of ["before","after","extra"]){
     const arr=photos.filter(x=>x.photo_type===type).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0));
     if(!arr.length)continue;
-    html+=`<div class="resultSection"><h3>${type==="before"?"작업 전":type==="after"?"작업 후":"추가"} 사진</h3>`;
-    for(const x of arr){
-      const url=`${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${x.storage_path}`;
-      html+=`<img class="resultPhoto" src="${url}" loading="lazy">`;
+    html+=`<div class="resultSection"><h3>${PHOTO_TYPE_LABEL[type]} 사진</h3>`;
+    if(firstPhotoSection){
+      html+=`<p class="muted" style="margin-top:-4px">사진을 누르면 확대해서 보거나 저장할 수 있습니다.</p>`;
+      firstPhotoSection=false;
     }
+    arr.forEach((x,i)=>{
+      const url=`${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${x.storage_path}`;
+      const idx=publicPhotos.length;
+      publicPhotos.push({url,type,label:PHOTO_TYPE_LABEL[type],index:i+1,total:arr.length,filename:publicPhotoFilename(j,type,i+1,x.storage_path)});
+      html+=`<img class="resultPhoto" src="${esc(url)}" loading="lazy" alt="${PHOTO_TYPE_LABEL[type]} 사진 ${i+1}" onclick="openPhotoChoice(${idx})">`;
+    });
     html+=`</div>`;
   }
   html+=`<div class="resultSection"><div class="muted"> Happy Clean · 에어컨 분해청소 전문 </div></div>`;
   $("publicResult").innerHTML=html;
 }
+
+function publicPhotoFilename(job,type,n,storagePath){
+  const ext=(String(storagePath||"").split(".").pop()||"jpg").replace(/[^a-zA-Z0-9]/g,"").slice(0,5)||"jpg";
+  const date=String(job?.work_date||"").replace(/[^0-9-]/g,"")||"";
+  const label=(PHOTO_TYPE_LABEL[type]||"사진").replace(/\s+/g,"");
+  return `해피크린_${date}_${label}_${n}.${ext}`;
+}
+
+function setBodyLock(locked){document.body.style.overflow=locked?"hidden":"";}
+function openPhotoChoice(index){
+  if(index<0||index>=publicPhotos.length)return;
+  currentPhotoIndex=index;
+  const p=publicPhotos[index];
+  $("photoChoiceImg").src=p.url;
+  $("photoChoiceTitle").textContent=`${p.label} 사진 ${p.index} / ${p.total}`;
+  $("photoChoice").classList.remove("hidden");
+  setBodyLock(true);
+}
+function closePhotoChoice(){
+  $("photoChoice").classList.add("hidden");
+  if($("photoLightbox").classList.contains("hidden"))setBodyLock(false);
+}
+function viewPhotoFull(){
+  if(currentPhotoIndex<0)return;
+  $("photoChoice").classList.add("hidden");
+  showLightbox(currentPhotoIndex);
+}
+function showLightbox(index){
+  if(index<0||index>=publicPhotos.length)return;
+  currentPhotoIndex=index;
+  const p=publicPhotos[index];
+  $("lightboxImg").src=p.url;
+  $("lightboxImg").alt=`${p.label} 사진 ${p.index}`;
+  $("lightboxLabel").textContent=`${p.label} 사진 ${p.index} / ${p.total}`;
+  $("lightboxStage").classList.remove("zoomed");
+  $("lightboxStage").scrollTo(0,0);
+  $("lightboxZoomBtn").textContent="크게 보기";
+  const sameTypeCount=publicPhotos.filter(x=>x.type===p.type).length;
+  document.querySelectorAll(".lightboxNav").forEach(b=>{b.style.display=sameTypeCount>1?"":"none";});
+  $("photoLightbox").classList.remove("hidden");
+  setBodyLock(true);
+}
+function moveLightbox(step){
+  if(currentPhotoIndex<0)return;
+  const cur=publicPhotos[currentPhotoIndex];
+  const sameType=publicPhotos.filter(x=>x.type===cur.type);
+  const pos=sameType.indexOf(cur);
+  const next=sameType[(pos+step+sameType.length)%sameType.length];
+  if(!next)return;
+  showLightbox(publicPhotos.indexOf(next));
+}
+function toggleLightboxZoom(){
+  const stage=$("lightboxStage");
+  const zoomed=stage.classList.toggle("zoomed");
+  $("lightboxZoomBtn").textContent=zoomed?"원래 크기":"크게 보기";
+  if(!zoomed)stage.scrollTo(0,0);
+}
+function closeLightbox(){
+  $("photoLightbox").classList.add("hidden");
+  $("lightboxImg").removeAttribute("src");
+  setBodyLock(false);
+}
+async function savePhotoCurrent(){
+  const p=publicPhotos[currentPhotoIndex];
+  if(!p)return;
+  const result=await downloadPublicPhoto(p);
+  if(result==="newtab"){
+    alert("사진이 새 탭에서 열렸습니다.\n사진을 길게 눌러 '이미지 저장'을 선택해 주세요.");
+  }else if(result==="failed"){
+    alert("사진을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  }
+}
+async function downloadPublicPhoto(p){
+  // 1) blob으로 받아 즉시 다운로드 (iOS Safari·안드로이드·PC 공통)
+  try{
+    const res=await fetch(p.url,{mode:"cors",cache:"no-store"});
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    const blob=await res.blob();
+    const objUrl=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=objUrl;a.download=p.filename;a.rel="noopener";
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(objUrl),60000);
+    return "download";
+  }catch(e){
+    // 2) blob 다운로드가 막히면 새 탭으로 사진 열기
+    try{
+      const a=document.createElement("a");
+      a.href=p.url;a.download=p.filename;a.target="_blank";a.rel="noopener";
+      document.body.appendChild(a);a.click();a.remove();
+      return "newtab";
+    }catch(e2){
+      const win=window.open(p.url,"_blank","noopener");
+      return win?"newtab":"failed";
+    }
+  }
+}
+
+$("photoChoice").addEventListener("click",e=>{if(e.target===$("photoChoice"))closePhotoChoice()});
+document.addEventListener("keydown",e=>{
+  const lightboxOpen=!$("photoLightbox").classList.contains("hidden");
+  const choiceOpen=!$("photoChoice").classList.contains("hidden");
+  if(e.key==="Escape"){
+    if(lightboxOpen)closeLightbox();
+    else if(choiceOpen)closePhotoChoice();
+    return;
+  }
+  if(lightboxOpen){
+    if(e.key==="ArrowLeft")moveLightbox(-1);
+    else if(e.key==="ArrowRight")moveLightbox(1);
+  }
+});
 
 async function init(){
   const params=new URLSearchParams(location.search);
