@@ -61,7 +61,6 @@ button:disabled{opacity:.5}
         <input id="search" placeholder="고객명 / 주소 / 전화번호 / 모델 검색">
         <button class="secondary" id="refreshBtn">새로고침</button>
       </div>
-      <div class="notice">관리자 계정: ghd1930@gmail.com / hong1930_@naver.com</div>
     </section>
 
     <section class="card">
@@ -111,9 +110,21 @@ button:disabled{opacity:.5}
 const SUPABASE_URL="https://lltfyjixbdnulfkrzanu.supabase.co";
 const SUPABASE_KEY="sb_publishable_8mfh36Ulp8kCQtdM7fLfUA_IpszyJXD";
 const BUCKET="happyclean-photos";
-const ADMINS=["ghd1930@gmail.com","hong1930_@naver.com"];
-const isAdminEmail=email=>ADMINS.includes(String(email||"").toLowerCase());
-const isAdminSession=()=>!!session && isAdminEmail(session.user.email);
+// 관리자 이메일은 소스에 평문으로 두지 않고 SHA-256 해시로만 비교합니다.
+const ADMIN_EMAIL_HASHES=[
+  "8b6a1fe1a424dedd0d225805956bcc0c91f9b07826172196bf16c2a1123f38c3",
+  "94d62e795358d2fe32f689c8a26bf0009c81096668e371e9a989a11726c771f7"
+];
+async function sha256Hex(value){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value||"")));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function isAdminEmail(email){
+  const normalized=String(email||"").trim().toLowerCase();
+  if(!normalized)return false;
+  try{return ADMIN_EMAIL_HASHES.includes(await sha256Hex(normalized));}catch(e){return false;}
+}
+const isAdminSession=async()=>!!session && isAdminEmail(session.user.email);
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let session=null;
 let allJobs=[];
@@ -160,11 +171,11 @@ async function sendCustomerSms(id){
 async function requireAdmin(){
   const {data:{session:s}}=await sb.auth.getSession();
   session=s;
-  if(!s || !isAdminEmail(s.user.email)){
+  if(!s || !(await isAdminEmail(s.user.email))){
     $("login").classList.remove("hidden"); $("app").classList.add("hidden"); return false;
   }
   $("login").classList.add("hidden"); $("app").classList.remove("hidden");
-  $("userLabel").textContent=s.user.email;
+  $("userLabel").textContent="관리자";
   return true;
 }
 
@@ -173,6 +184,7 @@ $("loginBtn").onclick=async()=>{
   const {error}=await sb.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});
   if(error){$("loginMsg").textContent=error.message;return}
   if(await requireAdmin()) await loadJobs();
+  else $("loginMsg").textContent="관리자 계정만 접근할 수 있습니다.";
 };
 
 async function loadPhotoCounts(jobIds){
@@ -261,7 +273,7 @@ function renderJobs(){
 }
 
 window.mergeDateJobs=async (dateStr,opts={})=>{
-  if(!session || !isAdminSession())return alert("관리자만 통합할 수 있습니다.");
+  if(!session || !(await isAdminSession()))return alert("관리자만 통합할 수 있습니다.");
   const dateJobs=allJobs.filter(j=>fmtDate(j.work_date)===dateStr).sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
   if(dateJobs.length<2){if(!opts.silent)alert("이 날짜에는 작업이 1건뿐이라 통합할 내용이 없습니다.");return {ok:true,merged:0};}
   if(!opts.silent){
@@ -348,7 +360,7 @@ window.mergeDateJobs=async (dateStr,opts={})=>{
 };
 
 window.mergeAllDuplicateDates=async button=>{
-  if(!session || !isAdminSession())return alert("관리자만 통합할 수 있습니다.");
+  if(!session || !(await isAdminSession()))return alert("관리자만 통합할 수 있습니다.");
   const counts={};
   for(const j of allJobs){const d=fmtDate(j.work_date);counts[d]=(counts[d]||0)+1;}
   const dates=Object.keys(counts).filter(d=>counts[d]>1).sort();
@@ -406,7 +418,7 @@ async function moveJobToNewId(oldId,newId,payload,baseRow){
 }
 
 $("saveEdit").onclick=async()=>{
-  if(!session || !isAdminSession())return alert("관리자만 수정할 수 있습니다.");
+  if(!session || !(await isAdminSession()))return alert("관리자만 수정할 수 있습니다.");
   const id=$("editId").value;
   const oldJob=allJobs.find(x=>x.id===id);
   const oldDate=fmtDate(oldJob?.work_date);
@@ -467,7 +479,7 @@ window.showDetail=async id=>{
 };
 
 window.downloadJobPhoto=async (photoId,button)=>{
-  if(!session || !isAdminSession())return alert("관리자만 다운로드할 수 있습니다.");
+  if(!session || !(await isAdminSession()))return alert("관리자만 다운로드할 수 있습니다.");
   const photo=window.currentDetailPhotos?.[photoId];
   if(!photo)return alert("사진 정보를 찾을 수 없습니다. 상세 화면을 다시 열어주세요.");
   const original=button.textContent;
@@ -488,7 +500,7 @@ window.downloadJobPhoto=async (photoId,button)=>{
 };
 
 window.downloadAllJobPhotos=async (jobId,button)=>{
-  if(!session || !isAdminSession())return alert("관리자만 다운로드할 수 있습니다.");
+  if(!session || !(await isAdminSession()))return alert("관리자만 다운로드할 수 있습니다.");
   if(!window.JSZip)return alert("압축 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.");
   const job=allJobs.find(j=>j.id===jobId);
   if(!job)return alert("작업을 찾을 수 없습니다.");
@@ -534,7 +546,7 @@ window.downloadAllJobPhotos=async (jobId,button)=>{
 };
 
 window.deleteJob=async id=>{
-  if(!session || !isAdminSession())return alert("관리자만 삭제할 수 있습니다.");
+  if(!session || !(await isAdminSession()))return alert("관리자만 삭제할 수 있습니다.");
   const j=allJobs.find(x=>x.id===id); if(!j)return;
   if(!confirm(`"${j.customer_name||"이 작업"}"의 작업과 사진을 전체 삭제하시겠습니까?\n삭제 후 복구할 수 없습니다.`))return;
   const {data:photos,error:pe}=await sb.from("job_photos").select("storage_path").eq("job_id",id);
