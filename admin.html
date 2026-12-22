@@ -382,17 +382,62 @@ window.editJob=id=>{
 
 $("cancelEdit").onclick=()=>$("editCard").classList.add("hidden");
 
+// 작업일이 바뀐 작업의 ID(작업일 고정 UUID)를 새 날짜 기준으로 옮깁니다.
+// (사진 행은 복사 후 원본 삭제 — job_photos UPDATE 권한 없이도 동작)
+async function moveJobToNewId(oldId,newId,payload,baseRow){
+  const {data:photos,error:pe}=await sb.from("job_photos").select("*").eq("job_id",oldId);
+  if(pe)throw new Error("사진 목록 확인 실패: "+pe.message);
+  const newRow={
+    ...payload,id:newId,work_date:payload.work_date,public_token:crypto.randomUUID(),
+    created_at:(baseRow&&baseRow.created_at)||new Date().toISOString()
+  };
+  const {error:ie}=await sb.from("jobs").insert(newRow);
+  if(ie)throw new Error("새 작업 생성 실패: "+ie.message);
+  if(photos?.length){
+    const rows=photos.map(p=>({job_id:newId,photo_type:p.photo_type,storage_path:p.storage_path,original_name:p.original_name||"",sort_order:p.sort_order}));
+    const {error:ie2}=await sb.from("job_photos").insert(rows);
+    if(ie2)throw new Error("사진 복사 실패: "+ie2.message);
+    const {error:de}=await sb.from("job_photos").delete().eq("job_id",oldId);
+    if(de)throw new Error("이전 사진 정리 실패: "+de.message);
+  }
+  const {error:je}=await sb.from("jobs").delete().eq("id",oldId);
+  if(je)throw new Error("이전 작업 정리 실패: "+je.message);
+  return newId;
+}
+
 $("saveEdit").onclick=async()=>{
   if(!session || !isAdminSession())return alert("관리자만 수정할 수 있습니다.");
   const id=$("editId").value;
-  const payload={work_date:$("editDate").value,customer_name:$("editCustomer").value.trim(),phone:$("editPhone").value.trim(),
+  const oldJob=allJobs.find(x=>x.id===id);
+  const oldDate=fmtDate(oldJob?.work_date);
+  const newDate=$("editDate").value;
+  const payload={work_date:newDate,customer_name:$("editCustomer").value.trim(),phone:$("editPhone").value.trim(),
     qty:Math.max(1,Number($("editQty").value||1)),address:$("editAddress").value.trim(),ac_type:$("editAcType").value.trim(),
     maker:$("editMaker").value.trim(),model:$("editModel").value.trim(),price:Math.max(0,Number($("editPrice").value||0)),
     payment:$("editPayment").value.trim(),note:$("editNote").value.trim()};
   const {error}=await sb.from("jobs").update(payload).eq("id",id);
   if(error){alert("수정 실패: "+error.message);return}
-  alert("수정되었습니다.");
-  $("editCard").classList.add("hidden"); await loadJobs(); await showDetail(id);
+  let newId=id;
+  let dateChangedNote="";
+  if(oldJob && oldDate!==newDate){
+    // 작업일 고정 UUID로 만들어져 같은 날짜 통합 대상이 되는 작업이면 새 날짜 기준 ID로 옮깁니다.
+    const oldCanonical=await dateUuid("job",oldDate);
+    if(id===oldCanonical){
+      try{
+        const newCanonical=await dateUuid("job",newDate);
+        const conflict=allJobs.some(x=>x.id!==id && (x.id===newCanonical || fmtDate(x.work_date)===newDate));
+        const targetId=conflict?crypto.randomUUID():newCanonical;
+        newId=await moveJobToNewId(id,targetId,payload,oldJob);
+        if(conflict)dateChangedNote=`\n같은 날짜(${newDate})에 다른 작업이 있어 별도 작업으로 옮겼습니다. 같은 날짜 통합으로 합쳐 주세요.`;
+        dateChangedNote+=`\n고객 링크가 새로 발급되었습니다. 상세 화면의 '고객 전송용 링크 복사'로 새 링크를 보내 주세요.`;
+      }catch(e){
+        newId=id;
+        alert("작업일은 수정되었지만 작업 ID 정리 중 오류가 발생했습니다: "+(e.message||e));
+      }
+    }
+  }
+  alert("수정되었습니다."+dateChangedNote);
+  $("editCard").classList.add("hidden"); await loadJobs(); await showDetail(newId);
 };
 
 window.showDetail=async id=>{
