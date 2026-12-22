@@ -34,7 +34,37 @@ button:disabled{opacity:.5}
 .job-group-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
 .job-group-head .badge{margin:2px 3px 2px 0}
 .job-group .job{margin:8px 0 4px}
-@media(max-width:600px){.row{grid-template-columns:1fr}.photo-grid{grid-template-columns:repeat(2,1fr)}}
+.modal{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px}
+.modalBox{width:100%;max-width:560px;max-height:93vh;overflow:auto;background:#fff;border-radius:16px;padding:16px;box-shadow:0 12px 40px #0003}
+.mergeModalHead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.mergeModalHead h2{margin:0;font-size:19px}
+.mergeJobList{display:flex;flex-direction:column;gap:8px;margin:10px 0 12px;max-height:38vh;overflow:auto;padding-right:2px}
+.mergeJobCard{border:2px solid #e3e3e3;border-radius:12px;padding:9px;background:#fafafa}
+.mergeJobCard.checked{border-color:#16794b;background:#f3fbf6}
+.mergeJobTop{display:flex;align-items:flex-start;gap:8px}
+.mergeJobCheck{width:22px;height:22px;padding:0;margin:2px 0 0;flex:0 0 auto;accent-color:#16794b}
+.mergeJobInfo{flex:1;min-width:0;display:block;cursor:pointer}
+.mergeJobInfo strong{font-size:15px}
+.mergeJobMeta{display:block;font-size:12px;color:#666;margin-top:3px}
+.mergePhotoGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:7px;min-height:22px}
+.mergePhotoThumb{position:relative;display:block;border-radius:7px;overflow:hidden;background:#e9ebee;aspect-ratio:1/1}
+.mergePhotoThumb img{width:100%;height:100%;object-fit:cover;display:block}
+.mergePhotoThumb em{position:absolute;left:3px;top:3px;background:rgba(0,0,0,.65);color:#fff;font-style:normal;font-size:10px;font-weight:700;padding:1px 5px;border-radius:99px;line-height:1.4}
+.mergeField{margin:7px 0}
+.mergeField label{display:block;font-size:13px;font-weight:700;color:#333;margin-bottom:3px}
+.mergeField input,.mergeField select,.mergeField textarea{margin:0}
+.mergeField textarea{min-height:60px}
+.mergeField.blank input,.mergeField.blank select,.mergeField.blank textarea{border-color:#e0a800;background:#fffbe6}
+.mergeField.conflict input,.mergeField.conflict select,.mergeField.conflict textarea{border-color:#2f6fed;background:#f2f6ff}
+.fieldTag{display:none;font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;margin-left:4px;vertical-align:middle}
+.mergeField.blank .fieldTag{display:inline;background:#fff1b8;color:#7a5a00}
+.mergeField.conflict .fieldTag{display:inline;background:#dbe7ff;color:#1c4fbe}
+.mergeHint{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:12px;color:#666;margin-top:4px}
+.mergeHint:empty{display:none}
+.chip{width:auto;padding:4px 9px;border-radius:99px;background:#eef0f2;color:#111;font-weight:600;font-size:12px;border:1px solid #d5d9de;margin:0}
+.mergeActions{display:grid;grid-template-columns:1fr;gap:6px;margin-top:10px}
+.mergeActions button{margin:0}
+@media(max-width:600px){.row{grid-template-columns:1fr}.photo-grid{grid-template-columns:repeat(2,1fr)}.mergePhotoGrid{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>
@@ -104,6 +134,42 @@ button:disabled{opacity:.5}
 
     <button id="logoutBtn" class="secondary">로그아웃</button>
   </main>
+</div>
+
+<div id="mergeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mergeModalTitle">
+  <div class="modalBox">
+    <div class="mergeModalHead">
+      <h2 id="mergeModalTitle">같은 날짜 작업 통합</h2>
+      <button type="button" id="mergeModalClose" class="secondary" style="width:auto;padding:8px 12px;margin:0" onclick="cancelMergeModal()">✕</button>
+    </div>
+    <div id="mergeModalSummary" class="notice"></div>
+    <div class="muted" style="margin:8px 0 0">통합할 작업을 체크하고, 사진 미리보기로 내용을 확인한 뒤 빈 항목을 입력해 주세요. 체크를 해제한 작업은 그대로 남습니다.</div>
+    <div id="mergeJobList" class="mergeJobList"></div>
+    <div id="mergeFormFields">
+      <div class="row">
+        <div class="mergeField" data-field="customer_name"><label for="mergeCustomer">고객명 <span class="fieldTag"></span></label><input id="mergeCustomer" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+        <div class="mergeField" data-field="phone"><label for="mergePhone">연락처 <span class="fieldTag"></span></label><input id="mergePhone" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+      </div>
+      <div class="mergeField" data-field="address"><label for="mergeAddress">주소 <span class="fieldTag"></span></label><input id="mergeAddress" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+      <div class="row">
+        <div class="mergeField" data-field="ac_type"><label for="mergeAcType">에어컨 종류 <span class="fieldTag"></span></label><input id="mergeAcType" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+        <div class="mergeField" data-field="qty"><label for="mergeQty">수량 <span class="fieldTag"></span></label><input id="mergeQty" type="number" min="1" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+      </div>
+      <div class="row">
+        <div class="mergeField" data-field="maker"><label for="mergeMaker">제조사 <span class="fieldTag"></span></label><input id="mergeMaker" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+        <div class="mergeField" data-field="model"><label for="mergeModel">모델명 <span class="fieldTag"></span></label><input id="mergeModel" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+      </div>
+      <div class="row">
+        <div class="mergeField" data-field="price"><label for="mergePrice">작업금액 <span class="fieldTag"></span></label><input id="mergePrice" type="number" min="0" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+        <div class="mergeField" data-field="payment"><label for="mergePayment">결제여부 <span class="fieldTag"></span></label><select id="mergePayment"><option value="">입력 없음</option><option>미결제</option><option>현금</option><option>카드</option><option>계좌이체</option></select><div class="mergeHint"></div></div>
+      </div>
+      <div class="mergeField" data-field="note"><label for="mergeNote">특이사항 <span class="fieldTag"></span></label><textarea id="mergeNote" placeholder="입력 없음 — 입력해 주세요"></textarea><div class="mergeHint"></div></div>
+    </div>
+    <div class="mergeActions">
+      <button type="button" id="mergeModalSave" class="success" onclick="confirmMergeModal()">이 내용으로 통합 저장</button>
+      <button type="button" id="mergeModalCancel" class="secondary" onclick="cancelMergeModal()">취소</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -265,38 +331,306 @@ function renderJobs(){
     return `<div class="job-group">
       <div class="job-group-head">
         <div><strong>${esc(g.date)}</strong> <span class="badge">같은 날짜 ${g.jobs.length}건</span><span class="badge">사진 총 ${totalPhotos}장</span></div>
-        <button class="success" style="width:auto;padding:8px 12px;margin:0" onclick="mergeDateJobs('${esc(g.date)}')">같은 날짜 통합</button>
+        <button class="success" style="width:auto;padding:8px 12px;margin:0" onclick="openMergeForDate('${esc(g.date)}')">같은 날짜 통합</button>
       </div>
       ${g.jobs.map(jobCardHtml).join("")}
     </div>`;
   }).join("") || "<div class='muted'>검색 결과가 없습니다.</div>";
 }
 
-window.mergeDateJobs=async (dateStr,opts={})=>{
+// 같은 날짜 작업 통합: 통합 대상·값 계산 도우미 + 통합 내용 입력 팝업(모달)
+const MERGE_FIELDS=[
+  {key:"customer_name", id:"mergeCustomer", label:"고객명", kind:"text"},
+  {key:"phone", id:"mergePhone", label:"연락처", kind:"text"},
+  {key:"address", id:"mergeAddress", label:"주소", kind:"text"},
+  {key:"ac_type", id:"mergeAcType", label:"에어컨 종류", kind:"text"},
+  {key:"qty", id:"mergeQty", label:"수량", kind:"number"},
+  {key:"maker", id:"mergeMaker", label:"제조사", kind:"text"},
+  {key:"model", id:"mergeModel", label:"모델명", kind:"text"},
+  {key:"price", id:"mergePrice", label:"작업금액", kind:"number"},
+  {key:"payment", id:"mergePayment", label:"결제여부", kind:"select"},
+  {key:"note", id:"mergeNote", label:"특이사항", kind:"textarea"}
+];
+let mergeState=null;
+
+function jobsForDate(dateStr){
+  return allJobs.filter(j=>fmtDate(j.work_date)===dateStr)
+    .sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
+}
+function mergeFieldRaw(job,key){
+  const v=job?job[key]:undefined;
+  if(v===null||v===undefined)return "";
+  return String(v).trim();
+}
+function analyzeMergeJobs(jobs){
+  const info={}; let blankFields=0, conflictFields=0;
+  for(const f of MERGE_FIELDS){
+    const vals=jobs.map(j=>mergeFieldRaw(j,f.key));
+    const nonBlank=[...new Set(vals.filter(v=>v!==""))];
+    const blankCount=vals.filter(v=>v==="").length;
+    const conflict=nonBlank.length>1;
+    const blank=jobs.length===0 || blankCount>0;
+    info[f.key]={first:nonBlank[0]||"", values:nonBlank, blankCount, conflict, blank};
+    if(blank)blankFields++;
+    if(conflict)conflictFields++;
+  }
+  return {info, blankFields, conflictFields, needsReview:blankFields>0||conflictFields>0};
+}
+function firstNonBlankMergeValues(jobs){
+  const a=analyzeMergeJobs(jobs);
+  const values={};
+  for(const f of MERGE_FIELDS){
+    const v=a.info[f.key].first;
+    if(f.key==="qty")values.qty=v===""?null:Math.max(1,Number(v)||1);
+    else if(f.key==="price")values.price=v===""?null:Math.max(0,Number(v)||0);
+    else values[f.key]=v;
+  }
+  return values;
+}
+function ensurePaymentOption(value){
+  const sel=$("mergePayment");
+  if(!value)return;
+  if(!Array.from(sel.options).some(o=>o.value===value)){
+    const opt=document.createElement("option");opt.value=value;opt.textContent=value;sel.appendChild(opt);
+  }
+}
+function setMergeFieldDisplay(key,value){
+  const f=MERGE_FIELDS.find(x=>x.key===key); if(!f)return;
+  const el=$(f.id);
+  const v=value===null||value===undefined?"":String(value);
+  if(f.kind==="select"){
+    ensurePaymentOption(v);
+    el.value=v;
+    if(el.value!==v)el.value="";
+  }else{
+    el.value=v;
+  }
+}
+function checkedMergeJobs(){
+  if(!mergeState)return [];
+  return mergeState.jobs.filter(j=>mergeState.checked.has(j.id));
+}
+function updateMergeSummary(){
+  const st=mergeState; if(!st)return;
+  const checked=checkedMergeJobs();
+  const totalPhotos=checked.reduce((s,j)=>s+(photoCounts[j.id]?.total||0),0);
+  const a=analyzeMergeJobs(checked);
+  $("mergeModalSummary").innerHTML=`대상 <b>${checked.length}건</b>(전체 ${st.jobs.length}건 중) · 총 사진 <b>${totalPhotos}장</b>`+
+    (checked.length<2?`<br><b class="dangerText">통합할 작업을 2건 이상 체크해 주세요.</b>`
+      :(a.needsReview?`<br><b>공란 ${a.blankFields}개 · 값이 다른 항목 ${a.conflictFields}개</b> — 아래에서 확인·입력해 주세요.`
+        :`<br>체크한 작업의 항목이 모두 채워져 있습니다. 내용을 확인한 뒤 통합 저장을 눌러 주세요.`));
+}
+function renderMergeJobList(){
+  const st=mergeState; if(!st)return;
+  const box=$("mergeJobList");
+  box.innerHTML=st.jobs.map(j=>{
+    const c=photoCounts[j.id]||{total:0,before:0,after:0,extra:0};
+    const checked=st.checked.has(j.id);
+    const created=String(j.created_at||"").slice(0,16).replace("T"," ");
+    return `<div class="mergeJobCard${checked?" checked":""}" data-job-id="${esc(j.id)}">
+      <div class="mergeJobTop">
+        <input type="checkbox" class="mergeJobCheck" id="mergeJobCheck_${esc(j.id)}" data-job-id="${esc(j.id)}" ${checked?"checked":""}>
+        <label for="mergeJobCheck_${esc(j.id)}" class="mergeJobInfo">
+          <strong>${esc(j.customer_name||"고객명 없음")}</strong>
+          <span class="badge">${esc(j.ac_type||"에어컨 종류 없음")} ${esc(j.qty||1)}대</span>
+          <span class="badge">사진 ${c.total}장</span>
+          <span class="mergeJobMeta">등록 ${esc(created||"-")} · ${money(j.price)} · ${esc(j.payment||"결제 정보 없음")}</span>
+        </label>
+      </div>
+      <div class="mergePhotoGrid" data-photo-job="${esc(j.id)}"><span class="muted">사진 불러오는 중...</span></div>
+    </div>`;
+  }).join("");
+  box.onchange=e=>{
+    if(!mergeState || !e.target.classList.contains("mergeJobCheck"))return;
+    const id=e.target.dataset.jobId;
+    if(e.target.checked)mergeState.checked.add(id); else mergeState.checked.delete(id);
+    const card=e.target.closest(".mergeJobCard"); if(card)card.classList.toggle("checked",e.target.checked);
+    updateMergeSummary();
+    refillMergeForm(false);
+  };
+}
+async function loadMergePreviewPhotos(){
+  const st=mergeState; if(!st)return;
+  const ids=st.jobs.map(j=>j.id);
+  if(!ids.length)return;
+  try{
+    const {data:photos}=await sb.from("job_photos").select("*").in("job_id",ids).order("photo_type").order("sort_order");
+    const list=photos||[];
+    const urls={};
+    await Promise.all(list.map(async p=>{
+      try{
+        const {data}=await sb.storage.from(BUCKET).createSignedUrl(p.storage_path,1800);
+        if(data?.signedUrl)urls[p.id]=data.signedUrl;
+      }catch(e){}
+    }));
+    if(mergeState!==st)return;
+    const byJob={};
+    for(const p of list){(byJob[p.job_id]=byJob[p.job_id]||[]).push(p);}
+    const typeOrder={before:0,after:1,extra:2};
+    for(const j of st.jobs){
+      const grid=Array.from(document.querySelectorAll(".mergePhotoGrid")).find(g=>g.dataset.photoJob===j.id);
+      if(!grid)continue;
+      const arr=(byJob[j.id]||[]).slice().sort((a,b)=>{
+        const o=(typeOrder[a.photo_type]??3)-(typeOrder[b.photo_type]??3);
+        return o!==0?o:(Number(a.sort_order)||0)-(Number(b.sort_order)||0);
+      });
+      if(!arr.length){grid.innerHTML=`<span class="muted">사진 없음</span>`;continue;}
+      grid.innerHTML=arr.map(p=>{
+        const url=urls[p.id]||"";
+        const label={before:"전",after:"후",extra:"추가"}[p.photo_type]||"사진";
+        return `<span class="mergePhotoThumb"><img src="${esc(url)}" alt="${label} 사진 미리보기" loading="lazy"><em>${label}</em></span>`;
+      }).join("");
+    }
+  }catch(e){
+    if(mergeState===st)document.querySelectorAll(".mergePhotoGrid").forEach(g=>{g.innerHTML=`<span class="muted">사진을 불러오지 못했습니다.</span>`});
+  }
+}
+function refillMergeForm(force){
+  const st=mergeState; if(!st)return;
+  const checked=checkedMergeJobs();
+  const a=analyzeMergeJobs(checked);
+  for(const f of MERGE_FIELDS){
+    const el=$(f.id);
+    const wrap=el.closest(".mergeField");
+    const tag=wrap.querySelector(".fieldTag");
+    const hint=wrap.querySelector(".mergeHint");
+    const info=a.info[f.key];
+    if(force || !st.dirty.has(f.key))setMergeFieldDisplay(f.key,info.first);
+    wrap.classList.toggle("conflict",info.conflict);
+    wrap.classList.toggle("blank",info.blank && !info.conflict);
+    tag.textContent=info.conflict?"값 다름":(info.blank?"공란":"");
+    hint.innerHTML="";
+    if(info.conflict){
+      const lbl=document.createElement("span"); lbl.textContent="다른 값:"; hint.appendChild(lbl);
+      for(const v of info.values){
+        const chip=document.createElement("button");
+        chip.type="button"; chip.className="chip"; chip.dataset.val=v;
+        chip.textContent=f.key==="price"?money(Number(v)):(f.key==="qty"?`${v}대`:v);
+        chip.onclick=()=>{
+          if(!mergeState)return;
+          mergeState.dirty.add(f.key);
+          setMergeFieldDisplay(f.key,v);
+          wrap.classList.remove("blank","conflict");
+          tag.textContent="";
+        };
+        hint.appendChild(chip);
+      }
+      if(info.blankCount){const s=document.createElement("span"); s.textContent=`공란 ${info.blankCount}건`; hint.appendChild(s);}
+    }else if(info.blank){
+      const s=document.createElement("span");
+      s.textContent=checked.length===0?"체크된 작업이 없습니다.":"비어 있습니다 — 직접 입력해 주세요.";
+      hint.appendChild(s);
+    }
+  }
+  const save=$("mergeModalSave");
+  save.disabled=checked.length<2;
+  save.textContent=checked.length<2?"통합할 작업을 2건 이상 선택해 주세요":"이 내용으로 통합 저장";
+}
+function showMergeDialog(dateStr,extras={}){
+  return new Promise(resolve=>{
+    const jobs=jobsForDate(dateStr);
+    mergeState={date:dateStr,jobs,extras,resolve,checked:new Set(jobs.map(j=>j.id)),dirty:new Set()};
+    $("mergeModalTitle").textContent=`${dateStr} 같은 날짜 작업 통합${extras.step?` (${extras.step})`:''}`;
+    renderMergeJobList();
+    updateMergeSummary();
+    refillMergeForm(true);
+    $("mergeModal").classList.remove("hidden");
+    document.body.style.overflow="hidden";
+    $("mergeModal").scrollTop=0;
+    loadMergePreviewPhotos();
+  });
+}
+function closeMergeModal(){
+  $("mergeModal").classList.add("hidden");
+  document.body.style.overflow="";
+  mergeState=null;
+}
+window.cancelMergeModal=()=>{
+  const st=mergeState;
+  closeMergeModal();
+  if(st && st.resolve)st.resolve({cancelled:true});
+};
+window.confirmMergeModal=async()=>{
+  const st=mergeState; if(!st)return;
+  const checked=checkedMergeJobs();
+  if(checked.length<2){alert("통합할 작업을 2건 이상 선택해 주세요.");return;}
+  const values={};
+  for(const f of MERGE_FIELDS){
+    const raw=String($(f.id).value||"").trim();
+    if(f.key==="qty")values.qty=raw===""?null:Math.max(1,Number(raw)||1);
+    else if(f.key==="price")values.price=raw===""?null:Math.max(0,Number(raw)||0);
+    else values[f.key]=raw;
+  }
+  const jobIds=checked.map(j=>j.id);
+  const btn=$("mergeModalSave"), orig=btn.textContent;
+  btn.disabled=true; btn.textContent="통합 저장 중...";
+  const res=await mergeDateJobs(st.date,{silent:true,values,jobIds});
+  if(mergeState===st){btn.disabled=checked.length<2; btn.textContent=checked.length<2?"통합할 작업을 2건 이상 선택해 주세요":orig;}
+  if(res?.ok){
+    const resolve=st.resolve;
+    closeMergeModal();
+    if(resolve)resolve({ok:true,merged:res.merged,photos:res.photos,values});
+  }else if(!res?.cancelled){
+    alert((res&&res.error)||"같은 날짜 통합 중 오류가 발생했습니다.");
+  }
+};
+
+window.openMergeForDate=async dateStr=>{
   if(!session || !(await isAdminSession()))return alert("관리자만 통합할 수 있습니다.");
-  const dateJobs=allJobs.filter(j=>fmtDate(j.work_date)===dateStr).sort((a,b)=>String(a.created_at||"").localeCompare(String(b.created_at||"")));
+  const dateJobs=jobsForDate(dateStr);
+  if(dateJobs.length<2){alert("이 날짜에는 작업이 1건뿐이라 통합할 내용이 없습니다.");return {ok:true,merged:0};}
+  const result=await showMergeDialog(dateStr,{});
+  if(result.cancelled)return {ok:false,cancelled:true};
+  if(result.ok){
+    alert(`[${dateStr}] 같은 날짜 작업 ${result.merged}건을 1건으로 통합했습니다.\n사진 ${result.photos}장이 하나의 작업으로 묶였습니다.\n\n고객 링크는 목록의 '고객 링크 복사'에서 새 링크를 복사해 보내 주세요.`);
+  }
+  return result;
+};
+
+window.mergeDateJobs=async (dateStr,opts={})=>{
+  if(!session || !(await isAdminSession())){alert("관리자만 통합할 수 있습니다.");return {ok:false,error:"관리자만 통합할 수 있습니다."};}
+  const dateJobs=jobsForDate(dateStr);
   if(dateJobs.length<2){if(!opts.silent)alert("이 날짜에는 작업이 1건뿐이라 통합할 내용이 없습니다.");return {ok:true,merged:0};}
-  if(!opts.silent){
-    const list=dateJobs.map(j=>`· ${j.customer_name||"고객명 없음"} (사진 ${photoCounts[j.id]?.total||0}장)`).join("\n");
-    if(!confirm(`[${dateStr}] 같은 날짜 작업 ${dateJobs.length}건을 하나로 통합합니다.\n\n${list}\n\n모든 사진이 1건의 작업으로 합쳐지며, 기존에 발급된 고객 링크는 새 링크로 바뀝니다.\n계속할까요?`))return {ok:false,cancelled:true};
+  const selected=opts.jobIds?dateJobs.filter(j=>opts.jobIds.includes(j.id)):dateJobs;
+  if(selected.length<2){alert("통합할 작업을 2건 이상 선택해 주세요.");return {ok:false,error:"통합할 작업을 2건 이상 선택해 주세요."};}
+  if(!opts.silent && !opts.values && !opts.jobIds){
+    const list=selected.map(j=>`· ${j.customer_name||"고객명 없음"} (사진 ${photoCounts[j.id]?.total||0}장)`).join("\n");
+    if(!confirm(`[${dateStr}] 같은 날짜 작업 ${selected.length}건을 하나로 통합합니다.\n\n${list}\n\n모든 사진이 1건의 작업으로 합쳐지며, 기존에 발급된 고객 링크는 새 링크로 바뀝니다.\n계속할까요?`))return {ok:false,cancelled:true};
   }
   try{
-    const canonicalId=await dateUuid("job",dateStr);
-    let canonical=dateJobs.find(j=>j.id===canonicalId)||null;
-    const base=canonical||dateJobs[0];
+    const values=opts.values||firstNonBlankMergeValues(selected);
+    const fields={
+      customer_name:values.customer_name||"",phone:values.phone||"",address:values.address||"",note:values.note||"",
+      ac_type:values.ac_type||"",qty:values.qty??null,maker:values.maker||"",model:values.model||"",
+      price:values.price??null,payment:values.payment||""
+    };
+    const selectedIds=selected.map(j=>j.id);
+    const unselected=dateJobs.filter(j=>!selectedIds.includes(j.id));
+    const canonicalCandidate=await dateUuid("job",dateStr);
+    let canonicalId, canonical=null;
+    if(selectedIds.includes(canonicalCandidate)){
+      canonicalId=canonicalCandidate;
+      canonical=selected.find(j=>j.id===canonicalCandidate)||null;
+    }else if(unselected.some(j=>j.id===canonicalCandidate)){
+      // 날짜 고정 UUID가 선택 해제된 작업에 이미 쓰이고 있음 → PK 충돌(23505)을 피하기 위해
+      // 선택된 작업 중 가장 먼저 등록된 작업의 행(id·토큰 유지)을 기준으로 통합합니다.
+      canonicalId=selected[0].id;
+      canonical=selected[0];
+    }else{
+      canonicalId=canonicalCandidate;
+      canonical=null;
+    }
     if(!canonical){
       const newToken=crypto.randomUUID();
-      const payload={
-        id:canonicalId,public_token:newToken,work_date:fmtDate(base.work_date||dateStr),
-        customer_name:base.customer_name||"",phone:base.phone||"",address:base.address||"",note:base.note||"",
-        ac_type:base.ac_type||"",qty:base.qty??null,maker:base.maker||"",model:base.model||"",
-        price:base.price??null,payment:base.payment||""
-      };
+      const payload={id:canonicalId,public_token:newToken,work_date:fmtDate(dateStr),...fields};
       const {error:ciErr}=await sb.from("jobs").insert(payload);
       if(ciErr)throw new Error("통합 작업 생성 실패: "+ciErr.message);
-      canonical={...base,...payload};
+      canonical={...selected[0],...payload};
+    }else{
+      const {error:ue}=await sb.from("jobs").update(fields).eq("id",canonicalId);
+      if(ue)throw new Error("통합 작업 정보 저장 실패: "+ue.message);
     }
-    const allIds=[...new Set(dateJobs.map(j=>j.id).concat(canonicalId))];
+    const allIds=[...new Set(selectedIds.concat([canonicalId]))];
     const {data:photos,error:pe}=await sb.from("job_photos").select("*").in("job_id",allIds);
     if(pe)throw new Error("사진 목록 확인 실패: "+pe.message);
     const photoList=photos||[];
@@ -307,7 +641,7 @@ window.mergeDateJobs=async (dateStr,opts={})=>{
       const t=typeOrder[p.photo_type]===undefined?"extra":p.photo_type;
       nextSort[t]=Math.max(nextSort[t],(Number(p.sort_order)||0)+1);
     }
-    const jobById=Object.fromEntries(dateJobs.map(j=>[j.id,j]));
+    const jobById=Object.fromEntries(selected.map(j=>[j.id,j]));
     const others=photoList.filter(p=>p.job_id!==canonicalId).sort((a,b)=>{
       const ja=jobById[a.job_id],jb=jobById[b.job_id];
       const ca=String(ja?.created_at||""),cb=String(jb?.created_at||"");
@@ -331,16 +665,7 @@ window.mergeDateJobs=async (dateStr,opts={})=>{
       const {error:de}=await sb.from("job_photos").delete().in("id",oldPhotoIds);
       if(de)throw new Error("이전 사진 정보 정리 실패: "+de.message);
     }
-    // 기준 작업에 비어 있는 항목은 가장 먼저 등록된 작업의 값으로 채웁니다.
-    const patch={};
-    for(const k of ["customer_name","phone","address","note","ac_type","maker","model"]){
-      if(!canonical[k] && base[k])patch[k]=base[k];
-    }
-    if(Object.keys(patch).length){
-      const {error:ue}=await sb.from("jobs").update(patch).eq("id",canonicalId);
-      if(ue)throw new Error("통합 작업 정보 보완 실패: "+ue.message);
-    }
-    const otherIds=dateJobs.filter(j=>j.id!==canonicalId).map(j=>j.id);
+    const otherIds=selected.filter(j=>j.id!==canonicalId).map(j=>j.id);
     if(otherIds.length){
       const {error:je}=await sb.from("jobs").delete().in("id",otherIds);
       if(je)throw new Error("통합 후 기존 작업 정리 실패: "+je.message);
@@ -349,9 +674,9 @@ window.mergeDateJobs=async (dateStr,opts={})=>{
     $("editCard").classList.add("hidden");
     await loadJobs();
     if(!opts.silent){
-      alert(`[${dateStr}] 같은 날짜 작업 ${dateJobs.length}건을 1건으로 통합했습니다.\n사진 ${photoList.length}장이 하나의 작업으로 묶였습니다.\n\n고객 링크는 목록의 '고객 링크 복사'에서 새 링크를 복사해 보내 주세요.`);
+      alert(`[${dateStr}] 같은 날짜 작업 ${selected.length}건을 1건으로 통합했습니다.\n사진 ${photoList.length}장이 하나의 작업으로 묶였습니다.\n\n고객 링크는 목록의 '고객 링크 복사'에서 새 링크를 복사해 보내 주세요.`);
     }
-    return {ok:true,merged:dateJobs.length,photos:photoList.length};
+    return {ok:true,merged:selected.length,photos:photoList.length};
   }catch(e){
     try{await loadJobs()}catch(_){}
     if(!opts.silent)alert(e.message||"같은 날짜 통합 중 오류가 발생했습니다.");
@@ -365,20 +690,48 @@ window.mergeAllDuplicateDates=async button=>{
   for(const j of allJobs){const d=fmtDate(j.work_date);counts[d]=(counts[d]||0)+1;}
   const dates=Object.keys(counts).filter(d=>counts[d]>1).sort();
   if(!dates.length)return alert("통합할 같은 날짜 중복 작업이 없습니다.");
-  if(!confirm(`같은 날짜에 여러 건이 등록된 ${dates.length}곳(${dates.join(", ")})을 모두 하나로 통합합니다.\n\n기존에 발급된 고객 링크는 새 링크로 바뀝니다.\n계속할까요?`))return;
+  const reviewDates=dates.filter(d=>analyzeMergeJobs(jobsForDate(d)).needsReview);
+  const cleanCount=dates.length-reviewDates.length;
+  const msg=`같은 날짜에 여러 건이 등록된 ${dates.length}곳(${dates.join(", ")})을 통합합니다.\n\n`+
+    (reviewDates.length
+      ?`공란이거나 값이 다른 항목이 있는 ${reviewDates.length}곳(${reviewDates.join(", ")})은 차례대로 내용 확인·작업 선택 팝업이 열립니다.\n`+(cleanCount?`나머지 ${cleanCount}곳은 바로 통합됩니다.\n`:"")
+      :`모든 날짜의 항목이 채워져 있어 바로 통합됩니다.\n`)+
+    `\n기존에 발급된 고객 링크는 바뀔 수 있습니다.\n계속할까요?`;
+  if(!confirm(msg))return;
   const original=button?button.textContent:"";
   if(button){button.disabled=true;button.textContent="통합 중...";}
   let okDates=0,mergedJobs=0;
-  const failed=[];
-  for(const d of dates){
-    const res=await mergeDateJobs(d,{silent:true});
-    if(res?.ok){okDates++;mergedJobs+=res.merged||0;}
-    else failed.push(`${d}: ${res?.error||"실패"}`);
+  const failed=[]; const skipped=[];
+  for(let i=0;i<dates.length;i++){
+    const d=dates[i];
+    if(analyzeMergeJobs(jobsForDate(d)).needsReview){
+      const res=await showMergeDialog(d,{step:`${i+1}/${dates.length}`});
+      if(res.cancelled){skipped.push(d);continue;}
+      if(res.ok){okDates++;mergedJobs+=res.merged||0;}
+      else failed.push(`${d}: ${res.error||"실패"}`);
+    }else{
+      const res=await mergeDateJobs(d,{silent:true});
+      if(res?.ok){okDates++;mergedJobs+=res.merged||0;}
+      else failed.push(`${d}: ${res?.error||"실패"}`);
+    }
   }
   await loadJobs();
   if(button){button.disabled=false;button.textContent=original;}
-  alert(`같은 날짜 통합 완료: ${okDates}곳 / 작업 ${mergedJobs}건 통합${failed.length?`\n실패 ${failed.length}건:\n`+failed.join("\n"):""}`);
+  let out=`같은 날짜 통합 완료: ${okDates}곳 / 작업 ${mergedJobs}건 통합`;
+  if(skipped.length)out+=`\n건너뜀 ${skipped.length}곳: ${skipped.join(", ")}`;
+  if(failed.length)out+=`\n실패 ${failed.length}건:\n`+failed.join("\n");
+  alert(out);
 };
+
+for(const f of MERGE_FIELDS){
+  const el=$(f.id);
+  el.addEventListener(f.kind==="select"?"change":"input",()=>{
+    if(!mergeState)return;
+    mergeState.dirty.add(f.key);
+    const wrap=el.closest(".mergeField");
+    if(wrap && String(el.value||"").trim()!=="")wrap.classList.remove("blank");
+  });
+}
 
 $("search").oninput=renderJobs;
 $("refreshBtn").onclick=loadJobs;
