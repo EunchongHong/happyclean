@@ -260,6 +260,12 @@ function encodeShortPublicToken(token){
 function esc(s){
   return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 }
+// 고객명은 화면에 표시할 때만 뒤에 ' 고객님'을 붙입니다. DB 저장값(입력 폼)은 그대로 두고, 이미 '고객님'으로 끝나면 중복해 붙이지 않습니다.
+function customerLabel(v){
+  const s=String(v??"").trim();
+  if(!s)return "";
+  return /고객님$/.test(s)?s:`${s} 고객님`;
+}
 // 금액은 숫자뿐 아니라 '협의' 같은 글자도 저장·표시합니다. 숫자 문자열이면 천 단위 콤마를 붙이고, 아니면 입력한 글자를 그대로 보여 줍니다.
 function money(v){
   if(v===null||v===undefined)return "0원";
@@ -528,7 +534,7 @@ async function loadJobs(){
     const extraCount=photos.filter(p=>p.photo_type==="extra").length;
     const sameDateCount=dateCounts[String(j.work_date||"").slice(0,10)]||1;
     return `<div class="job">
-      <b>${esc(j.work_date)} · ${esc(j.customer_name||"고객정보 없음")}</b><br>
+      <b>${esc(j.work_date)} · ${esc(customerLabel(j.customer_name)||"고객정보 없음")}</b><br>
       ${sameDateCount>1?`<span class="dangerText" style="font-size:13px">같은 날짜 ${sameDateCount}건 등록됨 · 관리자 페이지에서 '같은 날짜 통합'을 실행해 주세요.</span><br>`:""}
       ${esc(j.ac_type||"")} ${j.qty||1}대 · ${esc(money(j.price))}<br>
       <span class="muted">${esc(j.address||"")}</span><br>
@@ -545,7 +551,7 @@ async function viewJob(id){
   const {data:j,error}=await sb.from("jobs").select("*").eq("id",id).single();
   if(error){alert(error.message);return}
   const {data:p}=await sb.from("job_photos").select("*").eq("job_id",id).order("photo_type").order("sort_order");
-  let html=`<h3>${esc(j.work_date)} · ${esc(j.customer_name||"")}</h3>
+  let html=`<h3>${esc(j.work_date)} · ${esc(customerLabel(j.customer_name))}</h3>
   <p>${esc(j.ac_type||"")} ${j.qty||1}대 / ${esc(money(j.price))}</p>
   <p>${esc(j.maker||"")} ${esc(j.model||"")}</p>
   <p>${esc(j.note||"")}</p>`;
@@ -604,7 +610,7 @@ async function renderPublicPage(token,shortCode){
   let html=`<div class="resultHero"><h2>HAPPYCLEAN 작업 결과</h2></div>`;
   html+=`<div class="resultSection"><h3>작업 정보</h3>
     <p><b>작업일:</b> ${esc(j.work_date||"")}</p>
-    <p><b>고객명:</b> ${esc(j.customer_name||"")}</p>
+    <p><b>고객명:</b> ${esc(customerLabel(j.customer_name))}</p>
     <p><b>에어컨:</b> ${esc(j.ac_type||"")} ${j.qty||1}대</p>
     <p><b>제조사:</b> ${esc(j.maker||"")} ${esc(j.model||"")}</p>
     ${j.note?`<p><b>특이사항</b><br>${esc(j.note)}</p>`:""}

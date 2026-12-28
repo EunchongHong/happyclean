@@ -299,7 +299,8 @@ async function sendCustomerSms(id){
   if(!j || !j.public_token){alert("고객 링크가 없습니다.");return}
   try{
     const link=await customerLink(j);
-    const text=`안녕하세요.\n금일 에어컨 청소를 진행한 '해피크린'입니다.\n작업 과정 및 결과 사진은 아래 링크에서 확인하실 수 있습니다.\n${link}\n감사합니다.`;
+    const name=customerLabel(j.customer_name);
+    const text=`안녕하세요${name?`, ${name}`:""}.\n금일 에어컨 청소를 진행한 '해피크린'입니다.\n작업 과정 및 결과 사진은 아래 링크에서 확인하실 수 있습니다.\n${link}\n감사합니다.`;
     location.href=`sms:${(j.phone||"").replace(/[^0-9+]/g,"")}?body=${encodeURIComponent(text)}`;
   }catch(e){alert(e.message||"문자 작성 화면을 열지 못했습니다.")}
 }
