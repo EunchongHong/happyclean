@@ -463,7 +463,7 @@ function jobCardHtml(j,opts={}){
         <span class="badge">연락처 ${esc(j.phone||"없음")}</span>
         <span class="badge">주소 ${esc(j.address||"없음")}</span>
         <span class="badge">${esc(j.qty||1)}대</span>
-        <span class="badge">${money(j.price)}</span>
+        <span class="badge">${esc(money(j.price))}</span>
         <span class="badge">결제 ${esc(j.payment||"미입력")}</span>
         <span class="badge">메모 ${esc(j.note||"없음")}</span>
       </div>
@@ -710,7 +710,7 @@ function renderMergeJobList(){
           <span class="badge">${esc(j.ac_type||"에어컨 종류 없음")} ${esc(j.qty||1)}대</span>
           <span class="badge">사진 ${c.total}장</span>
           <span class="mergeJobDate">작업일 ${esc(fmtDate(j.work_date))}</span>
-          <span class="mergeJobMeta">등록 ${esc(created||"-")} · ${money(j.price)} · ${esc(j.payment||"결제 정보 없음")}</span>
+          <span class="mergeJobMeta">등록 ${esc(created||"-")} · ${esc(money(j.price))} · ${esc(j.payment||"결제 정보 없음")}</span>
         </label>
       </div>
       <dl class="mergeJobFields">
