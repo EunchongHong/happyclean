@@ -130,9 +130,10 @@ button:disabled{opacity:.5}
         <button type="button" id="contentViewBtn" class="view-tab" onclick="setViewMode('content')">내용별 보기</button>
       </div>
       <div class="selection-bar">
-        <span id="selectionInfo" class="muted">통합할 작업을 체크해 주세요. (0건 선택)</span>
+        <span id="selectionInfo" class="muted">작업을 체크해 주세요. (0건 선택)</span>
         <div class="selection-actions">
           <button type="button" id="mergeSelectedBtn" class="success" onclick="openMergeForSelection()" disabled>선택한 작업 통합</button>
+          <button type="button" id="deleteSelectedBtn" class="danger" onclick="deleteSelectedJobs()" disabled>선택 삭제</button>
           <button type="button" id="clearSelectionBtn" class="secondary" onclick="clearJobSelection()" disabled>선택 해제</button>
         </div>
       </div>
@@ -158,7 +159,7 @@ button:disabled{opacity:.5}
       </div>
       <div class="row">
         <label>모델<input id="editModel"></label>
-        <label>금액<input id="editPrice" type="number" min="0"></label>
+        <label>금액<input id="editPrice" type="text" placeholder="작업금액"></label>
       </div>
       <label>결제<input id="editPayment"></label>
       <label>메모<textarea id="editNote"></textarea></label>
@@ -202,7 +203,7 @@ button:disabled{opacity:.5}
         <div class="mergeField" data-field="model"><label for="mergeModel">모델명 <span class="fieldTag"></span></label><input id="mergeModel" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
       </div>
       <div class="row">
-        <div class="mergeField" data-field="price"><label for="mergePrice">작업금액 <span class="fieldTag"></span></label><input id="mergePrice" type="number" min="0" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
+        <div class="mergeField" data-field="price"><label for="mergePrice">작업금액 <span class="fieldTag"></span></label><input id="mergePrice" type="text" placeholder="입력 없음 — 입력해 주세요"><div class="mergeHint"></div></div>
         <div class="mergeField" data-field="payment"><label for="mergePayment">결제여부 <span class="fieldTag"></span></label><select id="mergePayment"><option value="">입력 없음</option><option>미결제</option><option>현금</option><option>카드</option><option>계좌이체</option></select><div class="mergeHint"></div></div>
       </div>
       <div class="mergeField" data-field="note"><label for="mergeNote">특이사항 <span class="fieldTag"></span></label><textarea id="mergeNote" placeholder="입력 없음 — 입력해 주세요"></textarea><div class="mergeHint"></div></div>
@@ -249,7 +250,20 @@ let contentGroupIndexByJob=new Map();
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));
 function fmtDate(v){return v?String(v).slice(0,10):"-"}
-function money(v){return Number(v||0).toLocaleString("ko-KR")+"원"}
+// 금액은 숫자뿐 아니라 '협의' 같은 글자도 저장·표시합니다. 숫자 문자열이면 천 단위 콤마를 붙이고, 아니면 입력한 글자를 그대로 보여 줍니다.
+function money(v){
+  if(v===null||v===undefined)return "0원";
+  const s=String(v).trim();
+  if(s==="")return "0원";
+  const n=s.replace(/,/g,"");
+  if(/^\d+(\.\d+)?$/.test(n))return Number(n).toLocaleString("ko-KR")+"원";
+  return s;
+}
+function priceDbHint(message){
+  const m=String(message||"");
+  if(/invalid input syntax for type integer/i.test(m))return m+"\n(Supabase jobs.price 컬럼이 아직 숫자(integer) 형식입니다. Supabase SQL Editor에서 price 컬럼을 text로 바꿔 주세요.)";
+  return m;
+}
 // 작업일(YYYY-MM-DD)로부터 항상 같은 UUID를 만듭니다. (index.html의 dateUuid와 동일한 규칙)
 async function dateUuid(kind,dateStr){
   const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(`happyclean:${kind}:${dateStr}`));
@@ -474,8 +488,9 @@ function jobCardHtml(j,opts={}){
 }
 function updateSelectionUI(){
   const n=allJobs.filter(j=>selectedJobIds.has(j.id)).length;
-  $("selectionInfo").textContent=n===0?"통합할 작업을 체크해 주세요. (0건 선택)":`통합할 작업 ${n}건 선택됨 — 체크 후 '선택한 작업 통합'을 누르세요.`;
+  $("selectionInfo").textContent=n===0?"작업을 체크해 주세요. (0건 선택)":`작업 ${n}건 선택됨 — 체크 후 '선택한 작업 통합' 또는 '선택 삭제'를 누르세요.`;
   $("mergeSelectedBtn").disabled=n<2;
+  $("deleteSelectedBtn").disabled=n===0;
   $("clearSelectionBtn").disabled=n===0;
 }
 window.clearJobSelection=()=>{
@@ -483,6 +498,40 @@ window.clearJobSelection=()=>{
   document.querySelectorAll(".jobSelectCheck").forEach(cb=>{cb.checked=false;});
   document.querySelectorAll(".job.selected").forEach(el=>el.classList.remove("selected"));
   updateSelectionUI();
+};
+// 체크박스로 선택한 작업을 한 번에 삭제합니다. (날짜별 보기·내용별 보기 공통 선택 상태 사용)
+window.deleteSelectedJobs=async()=>{
+  if(!session || !(await isAdminSession()))return alert("관리자만 삭제할 수 있습니다.");
+  const jobs=allJobs.filter(j=>selectedJobIds.has(j.id));
+  if(!jobs.length)return alert("선택한 작업이 없습니다.");
+  const list=jobs.map(j=>`· ${fmtDate(j.work_date)} ${j.customer_name||"고객명 없음"} (사진 ${photoCounts[j.id]?.total||0}장)`).join("\n");
+  if(!confirm(`선택한 ${jobs.length}건을 삭제하시겠습니까?\n\n${list}\n\n작업과 사진이 모두 삭제되며, 삭제 후 복구할 수 없습니다.`))return;
+  const btn=$("deleteSelectedBtn"), orig=btn.textContent;
+  btn.disabled=true; btn.textContent="삭제 중...";
+  try{
+    const ids=jobs.map(j=>j.id);
+    const {data:photos,error:pe}=await sb.from("job_photos").select("storage_path").in("job_id",ids);
+    if(pe)throw new Error("사진 목록 확인 실패: "+pe.message);
+    const paths=[...new Set((photos||[]).map(x=>x.storage_path).filter(Boolean))];
+    for(let i=0;i<paths.length;i+=100){
+      const {error:se}=await sb.storage.from(BUCKET).remove(paths.slice(i,i+100));
+      if(se)throw new Error("사진 파일 삭제 실패: "+se.message);
+    }
+    const {error:e1}=await sb.from("job_photos").delete().in("job_id",ids);
+    if(e1)throw new Error("사진 데이터 삭제 실패: "+e1.message);
+    const {error:e2}=await sb.from("jobs").delete().in("id",ids);
+    if(e2)throw new Error("작업 삭제 실패: "+e2.message);
+    selectedJobIds.clear();
+    $("detailCard").classList.add("hidden"); $("editCard").classList.add("hidden");
+    await loadJobs();
+    alert(`선택한 ${jobs.length}건이 삭제되었습니다.`);
+  }catch(e){
+    alert((e&&e.message)||"선택 삭제 중 오류가 발생했습니다.");
+    try{await loadJobs()}catch(_){}
+  }finally{
+    btn.textContent=orig;
+    updateSelectionUI();
+  }
 };
 window.setViewMode=mode=>{
   viewMode=mode==="content"?"content":"date";
@@ -571,7 +620,7 @@ const MERGE_FIELDS=[
   {key:"qty", id:"mergeQty", label:"수량", kind:"number"},
   {key:"maker", id:"mergeMaker", label:"제조사", kind:"text"},
   {key:"model", id:"mergeModel", label:"모델명", kind:"text"},
-  {key:"price", id:"mergePrice", label:"작업금액", kind:"number"},
+  {key:"price", id:"mergePrice", label:"작업금액", kind:"text"},
   {key:"payment", id:"mergePayment", label:"결제여부", kind:"select"},
   {key:"note", id:"mergeNote", label:"특이사항", kind:"textarea"}
 ];
@@ -608,7 +657,7 @@ function firstNonBlankMergeValues(jobs){
     const v=a.info[f.key].first;
     if(f.key==="work_date")values.work_date=v;
     else if(f.key==="qty")values.qty=v===""?null:Math.max(1,Number(v)||1);
-    else if(f.key==="price")values.price=v===""?null:Math.max(0,Number(v)||0);
+    else if(f.key==="price")values.price=v===""?null:v;
     else values[f.key]=v;
   }
   return values;
@@ -738,7 +787,7 @@ function refillMergeForm(force){
       for(const v of info.values){
         const chip=document.createElement("button");
         chip.type="button"; chip.className="chip"; chip.dataset.val=v;
-        chip.textContent=f.key==="price"?money(Number(v)):(f.key==="qty"?`${v}대`:(f.key==="work_date"?`${v} 유지`:v));
+        chip.textContent=f.key==="price"?money(v):(f.key==="qty"?`${v}대`:(f.key==="work_date"?`${v} 유지`:v));
         chip.onclick=()=>{
           if(!mergeState)return;
           mergeState.dirty.add(f.key);
@@ -801,7 +850,7 @@ window.confirmMergeModal=async()=>{
     const raw=String($(f.id).value||"").trim();
     if(f.key==="work_date")values.work_date=raw;
     else if(f.key==="qty")values.qty=raw===""?null:Math.max(1,Number(raw)||1);
-    else if(f.key==="price")values.price=raw===""?null:Math.max(0,Number(raw)||0);
+    else if(f.key==="price")values.price=raw===""?null:raw;
     else values[f.key]=raw;
   }
   if(!/^\d{4}-\d{2}-\d{2}$/.test(values.work_date||"")){alert("작업일을 선택해 주세요.");return;}
@@ -832,7 +881,7 @@ async function mergeJobSet(selectedInput,opts={}){
       work_date:targetDate,
       customer_name:values.customer_name||"",phone:values.phone||"",address:values.address||"",note:values.note||"",
       ac_type:values.ac_type||"",qty:values.qty??null,maker:values.maker||"",model:values.model||"",
-      price:values.price??null,payment:values.payment||""
+      price:(values.price===null||values.price===undefined||values.price==="")?null:values.price,payment:values.payment||""
     };
     const selectedIds=selected.map(j=>j.id);
     const canonicalCandidate=await dateUuid("job",targetDate);
@@ -853,11 +902,11 @@ async function mergeJobSet(selectedInput,opts={}){
       const newToken=crypto.randomUUID();
       const payload={id:canonicalId,public_token:newToken,work_date:targetDate,...fields};
       const {error:ciErr}=await sb.from("jobs").insert(payload);
-      if(ciErr)throw new Error("통합 작업 생성 실패: "+ciErr.message);
+      if(ciErr)throw new Error("통합 작업 생성 실패: "+priceDbHint(ciErr.message));
       canonical={...selected[0],...payload};
     }else{
       const {error:ue}=await sb.from("jobs").update(fields).eq("id",canonicalId);
-      if(ue)throw new Error("통합 작업 정보 저장 실패: "+ue.message);
+      if(ue)throw new Error("통합 작업 정보 저장 실패: "+priceDbHint(ue.message));
     }
     const allIds=[...new Set(selectedIds.concat([canonicalId]))];
     const {data:photos,error:pe}=await sb.from("job_photos").select("*").in("job_id",allIds);
@@ -1034,7 +1083,7 @@ window.editJob=id=>{
   $("editId").value=j.id;$("editDate").value=fmtDate(j.work_date);$("editCustomer").value=j.customer_name||"";
   $("editPhone").value=j.phone||"";$("editQty").value=j.qty||1;$("editAddress").value=j.address||"";
   $("editAcType").value=j.ac_type||"";$("editMaker").value=j.maker||"";$("editModel").value=j.model||"";
-  $("editPrice").value=j.price||0;$("editPayment").value=j.payment||"";$("editNote").value=j.note||"";
+  $("editPrice").value=(j.price===null||j.price===undefined)?"":j.price;$("editPayment").value=j.payment||"";$("editNote").value=j.note||"";
   $("editCard").classList.remove("hidden"); window.scrollTo({top:$("editCard").offsetTop-70,behavior:"smooth"});
 };
 
@@ -1069,12 +1118,13 @@ $("saveEdit").onclick=async()=>{
   const oldJob=allJobs.find(x=>x.id===id);
   const oldDate=fmtDate(oldJob?.work_date);
   const newDate=$("editDate").value;
+  const editPriceRaw=$("editPrice").value.trim();
   const payload={work_date:newDate,customer_name:$("editCustomer").value.trim(),phone:$("editPhone").value.trim(),
     qty:Math.max(1,Number($("editQty").value||1)),address:$("editAddress").value.trim(),ac_type:$("editAcType").value.trim(),
-    maker:$("editMaker").value.trim(),model:$("editModel").value.trim(),price:Math.max(0,Number($("editPrice").value||0)),
+    maker:$("editMaker").value.trim(),model:$("editModel").value.trim(),price:editPriceRaw===""?null:editPriceRaw,
     payment:$("editPayment").value.trim(),note:$("editNote").value.trim()};
   const {error}=await sb.from("jobs").update(payload).eq("id",id);
-  if(error){alert("수정 실패: "+error.message);return}
+  if(error){alert("수정 실패: "+priceDbHint(error.message));return}
   let newId=id;
   let dateChangedNote="";
   if(oldJob && oldDate!==newDate){

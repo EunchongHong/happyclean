@@ -103,7 +103,7 @@ button.danger{background:#b42318;color:#fff}
       <input id="model" placeholder="모델명">
     </div>
     <div class="grid">
-      <input id="price" type="text" inputmode="numeric" value="0" placeholder="작업금액">
+      <input id="price" type="text" value="0" placeholder="작업금액">
       <select id="payment">
         <option>미결제</option><option>현금</option><option>카드</option><option>계좌이체</option>
       </select>
@@ -259,6 +259,20 @@ function encodeShortPublicToken(token){
 }
 function esc(s){
   return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+}
+// 금액은 숫자뿐 아니라 '협의' 같은 글자도 저장·표시합니다. 숫자 문자열이면 천 단위 콤마를 붙이고, 아니면 입력한 글자를 그대로 보여 줍니다.
+function money(v){
+  if(v===null||v===undefined)return "0원";
+  const s=String(v).trim();
+  if(s==="")return "0원";
+  const n=s.replace(/,/g,"");
+  if(/^\d+(\.\d+)?$/.test(n))return Number(n).toLocaleString("ko-KR")+"원";
+  return s;
+}
+function priceDbHint(message){
+  const m=String(message||"");
+  if(/invalid input syntax for type integer/i.test(m))return m+"\n(Supabase jobs.price 컬럼이 아직 숫자(integer) 형식입니다. Supabase SQL Editor에서 price 컬럼을 text로 바꿔 주세요.)";
+  return m;
 }
 function fileKey(f){return `${f.name}|${f.size}|${f.lastModified}`;}
 // 작업일(YYYY-MM-DD)로부터 항상 같은 UUID를 만들어 같은 날짜 작업을 하나로 묶습니다.
@@ -417,7 +431,7 @@ async function saveJob(){
       ac_type:value("type"),
       qty:$("qty").value.trim()===""?null:(Number($("qty").value)||null),
       maker:value("maker"),model:$("model").value.trim(),
-      price:$("price").value.trim()===""?null:(Number($("price").value)||0),payment:$("payment").value
+      price:$("price").value.trim()===""?null:$("price").value.trim(),payment:$("payment").value
     });
     if(jobError){
       if(jobError.code==="23505"){
@@ -473,8 +487,9 @@ async function saveJob(){
     if(insertedNewJob){
       try{await sb.from("jobs").delete().eq("id",jobId)}catch(_){}
     }
-    showSaveModal("저장 실패",e.message||"저장 중 오류가 발생했습니다.",false);
-    $("saveMsg").textContent=e.message||"저장 중 오류가 발생했습니다.";
+    const errMsg=priceDbHint(e.message||"저장 중 오류가 발생했습니다.");
+    showSaveModal("저장 실패",errMsg,false);
+    $("saveMsg").textContent=errMsg;
   }finally{
     isSaving=false;
     updateSaveButton();
@@ -515,7 +530,7 @@ async function loadJobs(){
     return `<div class="job">
       <b>${esc(j.work_date)} · ${esc(j.customer_name||"고객정보 없음")}</b><br>
       ${sameDateCount>1?`<span class="dangerText" style="font-size:13px">같은 날짜 ${sameDateCount}건 등록됨 · 관리자 페이지에서 '같은 날짜 통합'을 실행해 주세요.</span><br>`:""}
-      ${esc(j.ac_type||"")} ${j.qty||1}대 · ${Number(j.price||0).toLocaleString()}원<br>
+      ${esc(j.ac_type||"")} ${j.qty||1}대 · ${esc(money(j.price))}<br>
       <span class="muted">${esc(j.address||"")}</span><br>
       <span class="muted">사진: 작업 전 ${beforeCount}장 · 작업 후 ${afterCount}장${extraCount?` · 추가 ${extraCount}장`:""}</span>
       <div class="actions">
@@ -531,7 +546,7 @@ async function viewJob(id){
   if(error){alert(error.message);return}
   const {data:p}=await sb.from("job_photos").select("*").eq("job_id",id).order("photo_type").order("sort_order");
   let html=`<h3>${esc(j.work_date)} · ${esc(j.customer_name||"")}</h3>
-  <p>${esc(j.ac_type||"")} ${j.qty||1}대 / ${Number(j.price||0).toLocaleString()}원</p>
+  <p>${esc(j.ac_type||"")} ${j.qty||1}대 / ${esc(money(j.price))}</p>
   <p>${esc(j.maker||"")} ${esc(j.model||"")}</p>
   <p>${esc(j.note||"")}</p>`;
   for(const type of ["before","after","extra"]){
